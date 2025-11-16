@@ -1,0 +1,683 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Sistema de Campamento</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/qrcodejs/1.0.0/qrcode.min.js"></script>
+    <script src="https://unpkg.com/html5-qrcode@2.3.8/html5-qrcode.min.js"></script>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js"></script>
+    
+    <!-- Firebase -->
+    <script type="module">
+        import { initializeApp } from 'https://www.gstatic.com/firebasejs/10.7.1/firebase-app.js';
+        import { getFirestore, collection, addDoc, getDocs, updateDoc, doc, query, where, onSnapshot, serverTimestamp, getDoc } from 'https://www.gstatic.com/firebasejs/10.7.1/firebase-firestore.js';
+        
+        window.firebaseModules = { initializeApp, getFirestore, collection, addDoc, getDocs, updateDoc, doc, query, where, onSnapshot, serverTimestamp, getDoc };
+    </script>
+    
+    <style>
+        .section { display: none; }
+        .section.active { display: block; }
+        .qr-canvas canvas { margin: 10px auto; }
+        @media print {
+            .no-print { display: none !important; }
+            .qr-card { page-break-inside: avoid; break-inside: avoid; }
+        }
+    </style>
+</head>
+<body class="bg-gray-50">
+    <!-- Navigation -->
+    <nav class="bg-blue-600 text-white p-4 no-print">
+        <div class="container mx-auto flex flex-wrap gap-2">
+            <button onclick="showSection('config')" class="px-4 py-2 bg-blue-700 rounded hover:bg-blue-800">⚙️ Configuración</button>
+            <button onclick="showSection('registro')" class="px-4 py-2 bg-blue-700 rounded hover:bg-blue-800">📝 Registro</button>
+            <button onclick="showSection('qr-generator')" class="px-4 py-2 bg-blue-700 rounded hover:bg-blue-800">🎫 Generar QR</button>
+            <button onclick="showSection('scanner')" class="px-4 py-2 bg-blue-700 rounded hover:bg-blue-800">📷 Escanear</button>
+            <button onclick="showSection('dashboard')" class="px-4 py-2 bg-blue-700 rounded hover:bg-blue-800">📊 Dashboard</button>
+        </div>
+    </nav>
+
+    <div class="container mx-auto p-4">
+        <!-- CONFIGURACIÓN DE FIREBASE -->
+        <div id="config" class="section active">
+            <div class="bg-white rounded-lg shadow-lg p-6 max-w-2xl mx-auto">
+                <h2 class="text-2xl font-bold mb-4">⚙️ Configuración Inicial</h2>
+                <div class="bg-yellow-50 border-l-4 border-yellow-400 p-4 mb-4">
+                    <p class="font-bold">🔧 Instrucciones para configurar Firebase (Solo una vez):</p>
+                    <ol class="list-decimal ml-5 mt-2 space-y-1">
+                        <li>Ve a <a href="https://console.firebase.google.com" target="_blank" class="text-blue-600 underline">Firebase Console</a></li>
+                        <li>Crea un nuevo proyecto (nombre: "Campamento")</li>
+                        <li>Agrega una aplicación Web (icono </>)</li>
+                        <li>En "Firestore Database" → Crear base de datos → Modo de prueba</li>
+                        <li>Copia la configuración y pégala abajo</li>
+                    </ol>
+                </div>
+                
+                <div class="space-y-3">
+                    <input type="text" id="apiKey" placeholder="API Key" class="w-full p-2 border rounded">
+                    <input type="text" id="authDomain" placeholder="Auth Domain" class="w-full p-2 border rounded">
+                    <input type="text" id="projectId" placeholder="Project ID" class="w-full p-2 border rounded">
+                    <input type="text" id="storageBucket" placeholder="Storage Bucket" class="w-full p-2 border rounded">
+                    <input type="text" id="messagingSenderId" placeholder="Messaging Sender ID" class="w-full p-2 border rounded">
+                    <input type="text" id="appId" placeholder="App ID" class="w-full p-2 border rounded">
+                    
+                    <button onclick="saveFirebaseConfig()" class="w-full bg-green-600 text-white py-3 rounded hover:bg-green-700 font-bold">
+                        💾 Guardar Configuración
+                    </button>
+                </div>
+                
+                <div id="configStatus" class="mt-4"></div>
+            </div>
+        </div>
+
+        <!-- REGISTRO DE PARTICIPANTES -->
+        <div id="registro" class="section">
+            <div class="bg-white rounded-lg shadow-lg p-6 max-w-2xl mx-auto">
+                <h2 class="text-2xl font-bold mb-4">📝 Registro de Participantes</h2>
+                <form id="registroForm" class="space-y-4">
+                    <div>
+                        <label class="block font-semibold mb-1">Nombre Completo *</label>
+                        <input type="text" id="nombre" required class="w-full p-2 border rounded">
+                    </div>
+                    <div>
+                        <label class="block font-semibold mb-1">DNI/Documento *</label>
+                        <input type="text" id="documento" required class="w-full p-2 border rounded">
+                    </div>
+                    <div>
+                        <label class="block font-semibold mb-1">Edad *</label>
+                        <input type="number" id="edad" required class="w-full p-2 border rounded">
+                    </div>
+                    <div>
+                        <label class="block font-semibold mb-1">Teléfono</label>
+                        <input type="tel" id="telefono" class="w-full p-2 border rounded">
+                    </div>
+                    <div>
+                        <label class="block font-semibold mb-1">Correo</label>
+                        <input type="email" id="correo" class="w-full p-2 border rounded">
+                    </div>
+                    <div>
+                        <label class="block font-semibold mb-1">Alergias/Observaciones</label>
+                        <textarea id="observaciones" class="w-full p-2 border rounded" rows="3"></textarea>
+                    </div>
+                    
+                    <button type="submit" class="w-full bg-blue-600 text-white py-3 rounded hover:bg-blue-700 font-bold">
+                        ✅ Registrar Participante
+                    </button>
+                </form>
+                
+                <div id="registroStatus" class="mt-4"></div>
+                
+                <!-- Lista de participantes registrados -->
+                <div class="mt-6">
+                    <h3 class="text-xl font-bold mb-3">👥 Participantes Registrados (<span id="totalParticipantes">0</span>)</h3>
+                    <div id="listaParticipantes" class="space-y-2 max-h-96 overflow-y-auto"></div>
+                </div>
+            </div>
+        </div>
+
+        <!-- GENERADOR DE QR -->
+        <div id="qr-generator" class="section">
+            <div class="bg-white rounded-lg shadow-lg p-6">
+                <h2 class="text-2xl font-bold mb-4">🎫 Generador de Códigos QR</h2>
+                
+                <button onclick="generarTodosQR()" class="mb-4 bg-green-600 text-white px-6 py-3 rounded hover:bg-green-700 font-bold">
+                    🎫 Generar QR de Todos los Participantes
+                </button>
+                
+                <button onclick="imprimirQRs()" class="mb-4 ml-2 bg-blue-600 text-white px-6 py-3 rounded hover:bg-blue-700 font-bold">
+                    🖨️ Imprimir QRs
+                </button>
+                
+                <button onclick="descargarPDF()" class="mb-4 ml-2 bg-purple-600 text-white px-6 py-3 rounded hover:bg-purple-700 font-bold">
+                    📄 Descargar PDF
+                </button>
+                
+                <div id="qrContainer" class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4"></div>
+            </div>
+        </div>
+
+        <!-- ESCÁNER -->
+        <div id="scanner" class="section">
+            <div class="bg-white rounded-lg shadow-lg p-6 max-w-2xl mx-auto">
+                <h2 class="text-2xl font-bold mb-4">📷 Escáner de QR</h2>
+                
+                <div class="mb-4">
+                    <label class="block font-semibold mb-2">Selecciona la Actividad:</label>
+                    <select id="actividadSelect" class="w-full p-3 border rounded text-lg">
+                        <option value="ingreso">🏕️ Ingreso al Campamento</option>
+                        <option value="materiales">📦 Entrega de Materiales</option>
+                        <option value="viernes_cena">🍽️ Viernes - Cena</option>
+                        <option value="sabado_desayuno">☀️ Sábado - Desayuno</option>
+                        <option value="sabado_almuerzo">🍴 Sábado - Almuerzo</option>
+                        <option value="sabado_cena">🍽️ Sábado - Cena</option>
+                        <option value="domingo_desayuno">☀️ Domingo - Desayuno</option>
+                        <option value="domingo_almuerzo">🍴 Domingo - Almuerzo</option>
+                        <option value="actividad_extra">🎯 Actividad Extra</option>
+                    </select>
+                </div>
+                
+                <button onclick="iniciarEscaneo()" class="w-full bg-green-600 text-white py-3 rounded hover:bg-green-700 font-bold mb-4">
+                    📷 Iniciar Escáner
+                </button>
+                
+                <div id="reader" class="mb-4" style="display: none;"></div>
+                
+                <div id="scanResult" class="mt-4"></div>
+                
+                <!-- Últimos escaneados -->
+                <div class="mt-6">
+                    <h3 class="text-xl font-bold mb-3">📋 Últimos Escaneados</h3>
+                    <div id="ultimosEscaneados" class="space-y-2"></div>
+                </div>
+            </div>
+        </div>
+
+        <!-- DASHBOARD -->
+        <div id="dashboard" class="section">
+            <div class="bg-white rounded-lg shadow-lg p-6">
+                <h2 class="text-2xl font-bold mb-4">📊 Dashboard de Actividades</h2>
+                
+                <div class="mb-6">
+                    <label class="block font-semibold mb-2">Ver Actividad:</label>
+                    <select id="dashboardActividad" onchange="actualizarDashboard()" class="w-full p-3 border rounded text-lg">
+                        <option value="ingreso">🏕️ Ingreso al Campamento</option>
+                        <option value="materiales">📦 Entrega de Materiales</option>
+                        <option value="viernes_cena">🍽️ Viernes - Cena</option>
+                        <option value="sabado_desayuno">☀️ Sábado - Desayuno</option>
+                        <option value="sabado_almuerzo">🍴 Sábado - Almuerzo</option>
+                        <option value="sabado_cena">🍽️ Sábado - Cena</option>
+                        <option value="domingo_desayuno">☀️ Domingo - Desayuno</option>
+                        <option value="domingo_almuerzo">🍴 Domingo - Almuerzo</option>
+                        <option value="actividad_extra">🎯 Actividad Extra</option>
+                    </select>
+                </div>
+                
+                <!-- Estadísticas -->
+                <div class="grid grid-cols-1 md:grid-cols-3 gap-4 mb-6">
+                    <div class="bg-green-100 p-4 rounded">
+                        <div class="text-3xl font-bold text-green-700" id="totalAsistieron">0</div>
+                        <div class="text-gray-600">✅ Asistieron</div>
+                    </div>
+                    <div class="bg-red-100 p-4 rounded">
+                        <div class="text-3xl font-bold text-red-700" id="totalFaltan">0</div>
+                        <div class="text-gray-600">❌ Faltan</div>
+                    </div>
+                    <div class="bg-blue-100 p-4 rounded">
+                        <div class="text-3xl font-bold text-blue-700" id="porcentajeAsistencia">0%</div>
+                        <div class="text-gray-600">📊 Asistencia</div>
+                    </div>
+                </div>
+                
+                <!-- Asistentes por hora -->
+                <div class="mb-6">
+                    <h3 class="text-xl font-bold mb-3">⏰ Registros por Hora</h3>
+                    <div id="registrosPorHora" class="bg-gray-50 p-4 rounded"></div>
+                </div>
+                
+                <!-- Listas -->
+                <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
+                    <div>
+                        <h3 class="text-xl font-bold mb-3 text-green-700">✅ Asistieron</h3>
+                        <div id="listaAsistieron" class="space-y-2 max-h-96 overflow-y-auto bg-green-50 p-4 rounded"></div>
+                    </div>
+                    <div>
+                        <h3 class="text-xl font-bold mb-3 text-red-700">❌ Faltan</h3>
+                        <div id="listaFaltan" class="space-y-2 max-h-96 overflow-y-auto bg-red-50 p-4 rounded"></div>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <script>
+        // Variables globales
+        let db = null;
+        let html5QrCode = null;
+        let isScanning = false;
+        
+        // Cargar configuración al inicio
+        window.addEventListener('DOMContentLoaded', () => {
+            cargarConfiguracion();
+        });
+        
+        // Navegación
+        function showSection(sectionId) {
+            document.querySelectorAll('.section').forEach(s => s.classList.remove('active'));
+            document.getElementById(sectionId).classList.add('active');
+            
+            // Cargar datos según la sección
+            if (sectionId === 'registro') {
+                cargarListaParticipantes();
+            } else if (sectionId === 'dashboard') {
+                actualizarDashboard();
+            }
+        }
+        
+        // CONFIGURACIÓN FIREBASE
+        function saveFirebaseConfig() {
+            const config = {
+                apiKey: document.getElementById('apiKey').value,
+                authDomain: document.getElementById('authDomain').value,
+                projectId: document.getElementById('projectId').value,
+                storageBucket: document.getElementById('storageBucket').value,
+                messagingSenderId: document.getElementById('messagingSenderId').value,
+                appId: document.getElementById('appId').value
+            };
+            
+            if (!config.apiKey || !config.projectId) {
+                mostrarMensaje('configStatus', '⚠️ Por favor completa todos los campos', 'error');
+                return;
+            }
+            
+            localStorage.setItem('firebaseConfig', JSON.stringify(config));
+            inicializarFirebase(config);
+        }
+        
+        function cargarConfiguracion() {
+            const configGuardada = localStorage.getItem('firebaseConfig');
+            if (configGuardada) {
+                const config = JSON.parse(configGuardada);
+                document.getElementById('apiKey').value = config.apiKey;
+                document.getElementById('authDomain').value = config.authDomain;
+                document.getElementById('projectId').value = config.projectId;
+                document.getElementById('storageBucket').value = config.storageBucket;
+                document.getElementById('messagingSenderId').value = config.messagingSenderId;
+                document.getElementById('appId').value = config.appId;
+                
+                inicializarFirebase(config);
+            }
+        }
+        
+        function inicializarFirebase(config) {
+            try {
+                const { initializeApp, getFirestore } = window.firebaseModules;
+                const app = initializeApp(config);
+                db = getFirestore(app);
+                
+                mostrarMensaje('configStatus', '✅ Conexión exitosa con Firebase', 'success');
+                
+                // Habilitar otras secciones
+                setTimeout(() => {
+                    showSection('registro');
+                }, 1500);
+            } catch (error) {
+                mostrarMensaje('configStatus', '❌ Error al conectar: ' + error.message, 'error');
+                console.error('Error Firebase:', error);
+            }
+        }
+        
+        // REGISTRO DE PARTICIPANTES
+        document.getElementById('registroForm').addEventListener('submit', async (e) => {
+            e.preventDefault();
+            
+            if (!db) {
+                mostrarMensaje('registroStatus', '❌ Configura Firebase primero', 'error');
+                return;
+            }
+            
+            const participante = {
+                nombre: document.getElementById('nombre').value,
+                documento: document.getElementById('documento').value,
+                edad: parseInt(document.getElementById('edad').value),
+                telefono: document.getElementById('telefono').value,
+                correo: document.getElementById('correo').value,
+                observaciones: document.getElementById('observaciones').value,
+                fechaRegistro: new Date().toISOString(),
+                actividades: {
+                    ingreso: null,
+                    materiales: null,
+                    viernes_cena: null,
+                    sabado_desayuno: null,
+                    sabado_almuerzo: null,
+                    sabado_cena: null,
+                    domingo_desayuno: null,
+                    domingo_almuerzo: null,
+                    actividad_extra: null
+                }
+            };
+            
+            try {
+                const { collection, addDoc } = window.firebaseModules;
+                const docRef = await addDoc(collection(db, 'participantes'), participante);
+                
+                mostrarMensaje('registroStatus', '✅ Participante registrado con éxito', 'success');
+                document.getElementById('registroForm').reset();
+                cargarListaParticipantes();
+            } catch (error) {
+                mostrarMensaje('registroStatus', '❌ Error al registrar: ' + error.message, 'error');
+                console.error('Error:', error);
+            }
+        });
+        
+        async function cargarListaParticipantes() {
+            if (!db) return;
+            
+            try {
+                const { collection, getDocs } = window.firebaseModules;
+                const querySnapshot = await getDocs(collection(db, 'participantes'));
+                
+                const lista = document.getElementById('listaParticipantes');
+                lista.innerHTML = '';
+                
+                let count = 0;
+                querySnapshot.forEach((doc) => {
+                    const p = doc.data();
+                    count++;
+                    
+                    const div = document.createElement('div');
+                    div.className = 'bg-gray-50 p-3 rounded border';
+                    div.innerHTML = `
+                        <div class="font-bold">${p.nombre}</div>
+                        <div class="text-sm text-gray-600">DNI: ${p.documento} | Edad: ${p.edad} años</div>
+                        ${p.telefono ? `<div class="text-sm text-gray-600">Tel: ${p.telefono}</div>` : ''}
+                    `;
+                    lista.appendChild(div);
+                });
+                
+                document.getElementById('totalParticipantes').textContent = count;
+            } catch (error) {
+                console.error('Error al cargar participantes:', error);
+            }
+        }
+        
+        // GENERADOR DE QR
+        async function generarTodosQR() {
+            if (!db) {
+                alert('⚠️ Configura Firebase primero');
+                return;
+            }
+            
+            try {
+                const { collection, getDocs } = window.firebaseModules;
+                const querySnapshot = await getDocs(collection(db, 'participantes'));
+                
+                const container = document.getElementById('qrContainer');
+                container.innerHTML = '';
+                
+                querySnapshot.forEach((doc) => {
+                    const p = doc.data();
+                    const participanteId = doc.id;
+                    
+                    const qrDiv = document.createElement('div');
+                    qrDiv.className = 'qr-card bg-white p-4 border-2 border-gray-300 rounded text-center';
+                    qrDiv.innerHTML = `
+                        <h3 class="font-bold text-lg mb-2">${p.nombre}</h3>
+                        <div class="text-sm text-gray-600 mb-2">DNI: ${p.documento}</div>
+                        <div class="qr-canvas" id="qr-${participanteId}"></div>
+                        <div class="text-xs text-gray-500 mt-2">ID: ${participanteId.substring(0, 8)}</div>
+                    `;
+                    container.appendChild(qrDiv);
+                    
+                    // Generar QR
+                    new QRCode(document.getElementById(`qr-${participanteId}`), {
+                        text: participanteId,
+                        width: 200,
+                        height: 200
+                    });
+                });
+                
+                alert(`✅ Se generaron ${querySnapshot.size} códigos QR`);
+            } catch (error) {
+                alert('❌ Error: ' + error.message);
+                console.error('Error:', error);
+            }
+        }
+        
+        function imprimirQRs() {
+            window.print();
+        }
+        
+        async function descargarPDF() {
+            const { jsPDF } = window.jspdf;
+            const pdf = new jsPDF();
+            
+            const qrCards = document.querySelectorAll('.qr-card');
+            let y = 20;
+            let pageCount = 0;
+            
+            for (let i = 0; i < qrCards.length; i++) {
+                if (i > 0 && i % 3 === 0) {
+                    pdf.addPage();
+                    y = 20;
+                    pageCount++;
+                }
+                
+                const card = qrCards[i];
+                const nombre = card.querySelector('h3').textContent;
+                const canvas = card.querySelector('canvas');
+                
+                if (canvas) {
+                    const imgData = canvas.toDataURL('image/png');
+                    
+                    pdf.setFontSize(12);
+                    pdf.text(nombre, 105, y, { align: 'center' });
+                    pdf.addImage(imgData, 'PNG', 55, y + 5, 100, 100);
+                    
+                    y += 115;
+                }
+            }
+            
+            pdf.save('codigos-qr-campamento.pdf');
+        }
+        
+        // ESCÁNER
+        function iniciarEscaneo() {
+            const readerDiv = document.getElementById('reader');
+            
+            if (isScanning) {
+                // Detener escaneo
+                if (html5QrCode) {
+                    html5QrCode.stop().then(() => {
+                        readerDiv.style.display = 'none';
+                        isScanning = false;
+                    });
+                }
+                return;
+            }
+            
+            readerDiv.style.display = 'block';
+            readerDiv.innerHTML = '';
+            
+            html5QrCode = new Html5Qrcode("reader");
+            
+            html5QrCode.start(
+                { facingMode: "environment" },
+                {
+                    fps: 10,
+                    qrbox: { width: 250, height: 250 }
+                },
+                (decodedText) => {
+                    procesarQR(decodedText);
+                },
+                (errorMessage) => {
+                    // Ignorar errores de escaneo continuo
+                }
+            ).then(() => {
+                isScanning = true;
+            }).catch(err => {
+                alert('❌ No se pudo acceder a la cámara: ' + err);
+            });
+        }
+        
+        async function procesarQR(participanteId) {
+            if (!db) return;
+            
+            const actividad = document.getElementById('actividadSelect').value;
+            
+            try {
+                const { doc, getDoc, updateDoc, serverTimestamp } = window.firebaseModules;
+                const participanteRef = doc(db, 'participantes', participanteId);
+                const participanteSnap = await getDoc(participanteRef);
+                
+                if (!participanteSnap.exists()) {
+                    mostrarMensaje('scanResult', '❌ Participante no encontrado', 'error');
+                    return;
+                }
+                
+                const participante = participanteSnap.data();
+                
+                // Validar ingreso al campamento para actividades que lo requieran
+                if (actividad !== 'ingreso' && !participante.actividades.ingreso) {
+                    mostrarMensaje('scanResult', 
+                        `⚠️ ${participante.nombre} NO ha ingresado al campamento aún. Debe registrar el ingreso primero.`, 
+                        'error');
+                    return;
+                }
+                
+                // Verificar si ya registró esta actividad
+                if (participante.actividades[actividad]) {
+                    const fecha = new Date(participante.actividades[actividad].toDate());
+                    mostrarMensaje('scanResult', 
+                        `⚠️ ${participante.nombre} ya registró esta actividad el ${fecha.toLocaleString('es-PE')}`, 
+                        'warning');
+                    return;
+                }
+                
+                // Registrar actividad
+                const updateData = {};
+                updateData[`actividades.${actividad}`] = serverTimestamp();
+                
+                await updateDoc(participanteRef, updateData);
+                
+                mostrarMensaje('scanResult', 
+                    `✅ ${participante.nombre} - Actividad registrada con éxito`, 
+                    'success');
+                
+                // Agregar a últimos escaneados
+                agregarUltimoEscaneado(participante.nombre, actividad);
+                
+            } catch (error) {
+                mostrarMensaje('scanResult', '❌ Error: ' + error.message, 'error');
+                console.error('Error:', error);
+            }
+        }
+        
+        function agregarUltimoEscaneado(nombre, actividad) {
+            const lista = document.getElementById('ultimosEscaneados');
+            const div = document.createElement('div');
+            div.className = 'bg-green-50 p-3 rounded border border-green-200';
+            div.innerHTML = `
+                <div class="font-bold">${nombre}</div>
+                <div class="text-sm text-gray-600">${new Date().toLocaleTimeString('es-PE')}</div>
+            `;
+            lista.insertBefore(div, lista.firstChild);
+            
+            // Mantener solo últimos 10
+            while (lista.children.length > 10) {
+                lista.removeChild(lista.lastChild);
+            }
+        }
+        
+        // DASHBOARD
+        async function actualizarDashboard() {
+            if (!db) return;
+            
+            const actividad = document.getElementById('dashboardActividad').value;
+            
+            try {
+                const { collection, getDocs } = window.firebaseModules;
+                const querySnapshot = await getDocs(collection(db, 'participantes'));
+                
+                const asistieron = [];
+                const faltan = [];
+                const registrosPorHora = {};
+                
+                querySnapshot.forEach((doc) => {
+                    const p = doc.data();
+                    const registroActividad = p.actividades[actividad];
+                    
+                    if (registroActividad) {
+                        asistieron.push(p);
+                        
+                        // Agrupar por hora
+                        const fecha = new Date(registroActividad.toDate());
+                        const hora = fecha.getHours();
+                        const bloqueHora = `${hora}:00 - ${hora}:59`;
+                        
+                        if (!registrosPorHora[bloqueHora]) {
+                            registrosPorHora[bloqueHora] = [];
+                        }
+                        registrosPorHora[bloqueHora].push({
+                            nombre: p.nombre,
+                            hora: fecha.toLocaleTimeString('es-PE')
+                        });
+                    } else {
+                        faltan.push(p);
+                    }
+                });
+                
+                // Actualizar estadísticas
+                const total = asistieron.length + faltan.length;
+                document.getElementById('totalAsistieron').textContent = asistieron.length;
+                document.getElementById('totalFaltan').textContent = faltan.length;
+                document.getElementById('porcentajeAsistencia').textContent = 
+                    total > 0 ? Math.round((asistieron.length / total) * 100) + '%' : '0%';
+                
+                // Mostrar registros por hora
+                const registrosDiv = document.getElementById('registrosPorHora');
+                registrosDiv.innerHTML = '';
+                
+                Object.keys(registrosPorHora).sort().forEach(hora => {
+                    const div = document.createElement('div');
+                    div.className = 'mb-3';
+                    div.innerHTML = `
+                        <div class="font-bold text-blue-700">${hora} (${registrosPorHora[hora].length} personas)</div>
+                        <div class="ml-4 text-sm text-gray-600">
+                            ${registrosPorHora[hora].map(r => `${r.nombre} - ${r.hora}`).join('<br>')}
+                        </div>
+                    `;
+                    registrosDiv.appendChild(div);
+                });
+                
+                // Listas
+                mostrarLista('listaAsistieron', asistieron);
+                mostrarLista('listaFaltan', faltan);
+                
+            } catch (error) {
+                console.error('Error al actualizar dashboard:', error);
+            }
+        }
+        
+        function mostrarLista(elementId, participantes) {
+            const lista = document.getElementById(elementId);
+            lista.innerHTML = '';
+            
+            participantes.forEach(p => {
+                const div = document.createElement('div');
+                div.className = 'p-2 bg-white rounded border';
+                div.innerHTML = `
+                    <div class="font-semibold">${p.nombre}</div>
+                    <div class="text-sm text-gray-600">DNI: ${p.documento}</div>
+                `;
+                lista.appendChild(div);
+            });
+            
+            if (participantes.length === 0) {
+                lista.innerHTML = '<div class="text-gray-400 italic">Ninguno</div>';
+            }
+        }
+        
+        // UTILIDADES
+        function mostrarMensaje(elementId, mensaje, tipo) {
+            const colores = {
+                success: 'bg-green-100 border-green-400 text-green-700',
+                error: 'bg-red-100 border-red-400 text-red-700',
+                warning: 'bg-yellow-100 border-yellow-400 text-yellow-700'
+            };
+            
+            const elemento = document.getElementById(elementId);
+            elemento.innerHTML = `
+                <div class="${colores[tipo]} border-l-4 p-4 rounded">
+                    ${mensaje}
+                </div>
+            `;
+            
+            setTimeout(() => {
+                elemento.innerHTML = '';
+            }, tipo === 'success' ? 3000 : 5000);
+        }
+    </script>
+</body>
+</html>
